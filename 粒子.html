@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>24动画二班粒子交互系统展示</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.150.1/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; touch-action: none; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.1s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        #drawing-canvas { 
+            background: #050505; 
+            cursor: crosshair; 
+            touch-action: none; 
+            border: 2px solid rgba(34, 211, 238, 0.4); 
+            border-radius: 12px;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
+        }
+        .active-tool { border-color: #22d3ee !important; color: #22d3ee !important; background: rgba(34, 211, 238, 0.15); }
+        .text-shadow-glow { text-shadow: 0 0 10px rgba(34, 211, 238, 0.8); }
+        
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: rgba(255,255,255,0.1);
+            height: 4px;
+            border-radius: 2px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #22d3ee;
+            cursor: pointer;
+            box-shadow: 0 0 10px #22d3ee;
+        }
+        .manifesto-text {
+            line-height: 1.6;
+            letter-spacing: 0.05em;
+            color: rgba(255,255,255,0.7);
+        }
+    </style>
+</head>
+<body class="text-white antialiased">
+    <div id="canvas-container" class="absolute inset-0 z-0"></div>
+
+    <div class="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-6 md:p-10">
+        <div class="flex justify-between items-start pointer-events-auto">
+            <div class="flex flex-col gap-6">
+                <!-- 左上角：设计宣言 -->
+                <div class="glass-panel rounded-[2rem] p-7 max-w-md border-l-4 border-l-cyan-400 shadow-2xl">
+                    <h1 class="text-2xl md:text-3xl font-black tracking-tighter mb-4 italic">
+                        <span class="text-cyan-400">24动画二班</span> 交互系统
+                    </h1>
+                    
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-2">
+                            <div class="h-[1px] w-8 bg-cyan-400/50"></div>
+                            <span class="text-[10px] font-bold text-cyan-400 tracking-[0.3em] uppercase">设计宣言</span>
+                        </div>
+                        <p class="manifesto-text text-[11px] md:text-xs text-justify">
+                            24动画二班立志于以专业知识，融合创新。设计不应该只停留在纸上，更要学会用专业知识服务社会。如本次的粒子交互系统设计，可以运用在文旅、非遗、博物馆展厅内，让优秀传统文化能在不断的创新中焕发新生，展现鲜活生命力。
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 画布控制面板 -->
+                <div id="drawing-panel" class="hidden glass-panel rounded-3xl p-5 w-[300px] border border-cyan-500/20 shadow-2xl">
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-[10px] font-bold text-cyan-400 tracking-widest text-shadow-glow">灵感写生</span>
+                        <button id="clear-canvas" class="text-[9px] px-3 py-1 bg-red-500/10 border border-red-500/40 rounded-full text-red-400 hover:bg-red-500/20">清除</button>
+                    </div>
+                    
+                    <div class="mb-4 space-y-2">
+                        <div class="flex justify-between text-[9px] text-gray-400 font-mono uppercase">
+                            <span>笔刷粗细</span>
+                            <span id="brush-size-val">7px</span>
+                        </div>
+                        <input type="range" id="brush-size" min="1" max="25" value="7">
+                    </div>
+
+                    <canvas id="drawing-canvas" width="260" height="200" class="mb-4"></canvas>
+                    
+                    <div class="flex gap-2">
+                        <button onclick="setFlow('static')" id="flow-static" class="active-tool text-[10px] flex-1 py-2 border border-white/10 rounded-xl transition-all">柔和漂浮</button>
+                        <button onclick="setFlow('vortex')" id="flow-vortex" class="text-[10px] flex-1 py-2 border border-white/10 rounded-xl transition-all">气旋流动</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右上角：形态选择 -->
+            <div class="glass-panel rounded-[2rem] p-5 w-44 md:w-56 flex flex-col gap-2 shadow-2xl">
+                <h2 class="text-[9px] font-black text-white/30 text-center uppercase tracking-widest mb-2">形态映射</h2>
+                <div id="model-list" class="flex flex-col gap-2"></div>
+            </div>
+        </div>
+
+        <div class="flex justify-between items-end pointer-events-auto">
+            <!-- 左下角：使命金句 -->
+            <div class="glass-panel rounded-3xl p-6 max-w-sm border-b border-white/5 hidden lg:block shadow-2xl">
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="w-2 h-2 bg-cyan-400 rounded-full animate-pulse"></div>
+                    <p class="text-[10px] text-cyan-400/80 font-mono tracking-[0.2em]">CORE MISSION</p>
+                </div>
+                <p class="text-base text-gray-200 font-medium italic tracking-wide">
+                    “以数字之光，点亮文化之魂。”
+                </p>
+            </div>
+
+            <!-- 右下角：传感器视图 (优化手机端显示) -->
+            <div class="relative glass-panel rounded-[2.5rem] overflow-hidden p-1.5 border border-white/10">
+                <div class="absolute top-4 left-6 z-20 flex flex-col text-[9px] font-mono font-bold">
+                    <span id="hand-label" class="text-cyan-400">SENSOR ACTIVE</span>
+                    <span id="gesture-type" class="text-white/40">STANDBY</span>
+                </div>
+                <!-- 针对手机端优化的 video 属性 -->
+                <video id="input_video" class="hidden" playsinline muted autoplay></video>
+                <canvas id="output_canvas" class="w-44 h-32 md:w-60 md:h-44 rounded-[2.2rem] bg-black/60 object-cover scale-x-[-1]"></canvas>
+                <svg class="absolute inset-0 m-auto pointer-events-none" width="80" height="80" viewBox="0 0 100 100">
+                    <circle id="ok-progress" class="progress-ring__circle" cx="50" cy="50" r="44" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="276" stroke-dashoffset="276" stroke-linecap="round"/>
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        const PARTICLE_COUNT = 150000; 
+        const PROGRESS_MAX = 276;
+        const GESTURE_TIME = 25; 
+
+        const state = {
+            models: [],
+            modelColors: [],
+            modelNames: ["起源星云", "流光环绕", "繁花五瓣", "非遗玉龙", "灵感写生"],
+            currentModelIdx: 0,
+            morphProgress: 1.0,
+            isMorphing: false,
+            flowMode: 'static',
+            okTimer: 0,
+            baseHue: 0.55,
+            brushSize: 7,
+            currentScale: 1.0,
+            targetScale: 1.0,
+            isScaleLocked: false
+        };
+
+        // --- THREE.JS 初始化 ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 25;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.6, 0.4, 0.85));
+
+        const _c = new THREE.Color();
+
+        // --- 模型创建 ---
+        const createModels = () => {
+            const nebula = new Float32Array(PARTICLE_COUNT * 3);
+            for(let i=0; i<PARTICLE_COUNT; i++){
+                const r = 9 * Math.pow(Math.random(), 0.6);
+                const t = Math.random() * Math.PI * 2;
+                const p = Math.acos(2 * Math.random() - 1);
+                nebula[i*3] = r * Math.sin(p) * Math.cos(t);
+                nebula[i*3+1] = r * Math.sin(p) * Math.sin(t);
+                nebula[i*3+2] = r * Math.cos(p) * 0.2;
+            }
+            state.models.push(nebula); state.modelColors.push(null);
+
+            const torus = new Float32Array(PARTICLE_COUNT * 3);
+            for(let i=0; i<PARTICLE_COUNT; i++){
+                const u = (i / PARTICLE_COUNT) * Math.PI * 2;
+                const v = (Math.random() - 0.5) * 3.5;
+                torus[i*3] = (7 + v * Math.cos(u/2)) * Math.cos(u);
+                torus[i*3+1] = (7 + v * Math.cos(u/2)) * Math.sin(u);
+                torus[i*3+2] = v * Math.sin(u/2);
+            }
+            state.models.push(torus); state.modelColors.push(null);
+
+            const flower = new Float32Array(PARTICLE_COUNT * 3);
+            const flCol = new Float32Array(PARTICLE_COUNT * 3);
+            for(let i=0; i<PARTICLE_COUNT; i++){
+                const t = Math.random() * Math.PI * 2;
+                const r = (Math.cos(5 * t) * 0.5 + 1.0) * Math.pow(Math.random(), 0.5) * 6;
+                flower[i*3] = Math.cos(t) * r;
+                flower[i*3+1] = Math.sin(t) * r;
+                flower[i*3+2] = Math.sin(r * 2) * 1.5;
+                _c.setHSL(0.85 + (Math.random() > 0.5 ? 0.1 : -0.1) * Math.random(), 0.8, 0.6);
+                flCol[i*3]=_c.r; flCol[i*3+1]=_c.g; flCol[i*3+2]=_c.b;
+            }
+            state.models.push(flower); state.modelColors.push(flCol);
+
+            const dragon = new Float32Array(PARTICLE_COUNT * 3);
+            const drCol = new Float32Array(PARTICLE_COUNT * 3);
+            for(let i=0; i<PARTICLE_COUNT; i++){
+                const t = (i / PARTICLE_COUNT);
+                const angle = t * Math.PI * 16;
+                const r = 5 + Math.sin(t * 12) * 2;
+                dragon[i*3] = Math.cos(angle) * r;
+                dragon[i*3+1] = Math.sin(angle) * r;
+                dragon[i*3+2] = (t - 0.5) * 30;
+                _c.setHSL(0.4 + t * 0.15, 1, 0.5);
+                drCol[i*3]=_c.r; drCol[i*3+1]=_c.g; drCol[i*3+2]=_c.b;
+            }
+            state.models.push(dragon); state.modelColors.push(drCol);
+            state.models.push(new Float32Array(PARTICLE_COUNT * 3));
+            state.modelColors.push(new Float32Array(PARTICLE_COUNT * 3));
+        };
+        createModels();
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(state.models[0]), 3));
+        geometry.setAttribute('targetPos', new THREE.BufferAttribute(new Float32Array(state.models[0]), 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(PARTICLE_COUNT * 3), 3));
+
+        const material = new THREE.ShaderMaterial({
+            uniforms: { uMorph: {value: 1.0}, uTime: {value: 0}, uFlow: {value: 0}, uIsFlower: {value: 0} },
+            vertexShader: `
+                uniform float uMorph; uniform float uTime; uniform float uFlow; uniform float uIsFlower;
+                attribute vec3 targetPos; attribute vec3 color;
+                varying vec3 vColor; varying float vIsFlower;
+                void main() {
+                    vColor = color; vIsFlower = uIsFlower;
+                    vec3 p = mix(position, targetPos, uMorph);
+                    float id = float(gl_VertexID);
+                    p.x += sin(uTime * 0.6 + id * 0.01) * 0.12;
+                    p.y += cos(uTime * 0.5 + id * 0.02) * 0.12;
+                    p.z += sin(uTime * 0.8 + id * 0.015) * 0.08;
+                    if(uFlow > 0.5) {
+                        float d = length(p.xy); float a = uTime * 0.4 + d * 0.15;
+                        float s = sin(a); float c = cos(a);
+                        p.xy = mat2(c, -s, s, c) * p.xy;
+                    }
+                    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+                    gl_PointSize = (22.0 / -mvPos.z) * (0.8 + 0.4 * sin(uTime * 2.0 + id*0.05));
+                    gl_Position = projectionMatrix * mvPos;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor; varying float vIsFlower;
+                void main() {
+                    vec2 uv = gl_PointCoord - 0.5; float d = length(uv);
+                    if(d > 0.5) discard;
+                    float alpha = pow(1.0 - d*2.0, 1.5);
+                    if(vIsFlower > 0.5) { float angle = atan(uv.y, uv.x); alpha *= (0.6 + 0.4 * cos(angle * 5.0)); }
+                    gl_FragColor = vec4(vColor, alpha * 0.9);
+                }
+            `,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        });
+
+        const points = new THREE.Points(geometry, material);
+        scene.add(points);
+
+        const updateBufferColors = (forceColors = null) => {
+            const attr = geometry.getAttribute('color');
+            if(forceColors) { attr.array.set(forceColors); } 
+            else {
+                for(let i=0; i<PARTICLE_COUNT; i++){
+                    const idOffset = (i / PARTICLE_COUNT);
+                    const finalHue = (state.baseHue + idOffset * 0.4 + Math.random() * 0.05) % 1.0;
+                    _c.setHSL(finalHue, 0.8, 0.55);
+                    attr.array[i*3]=_c.r; attr.array[i*3+1]=_c.g; attr.array[i*3+2]=_c.b;
+                }
+            }
+            attr.needsUpdate = true;
+        };
+        updateBufferColors();
+
+        // --- 写生逻辑 ---
+        const dCanvas = document.getElementById('drawing-canvas');
+        const dCtx = dCanvas.getContext('2d', { willReadFrequently: true });
+        const brushInput = document.getElementById('brush-size');
+        const brushVal = document.getElementById('brush-size-val');
+        let isDrawing = false;
+
+        brushInput.oninput = (e) => { state.brushSize = parseInt(e.target.value); brushVal.innerText = state.brushSize + "px"; };
+
+        const updateDrawingParticles = () => {
+            if(state.currentModelIdx !== 4) return;
+            const imgData = dCtx.getImageData(0, 0, dCanvas.width, dCanvas.height).data;
+            const pixels = [];
+            for(let y=0; y<dCanvas.height; y+=2) {
+                for(let x=0; x<dCanvas.width; x+=2) {
+                    const i = (y * dCanvas.width + x) * 4;
+                    if(imgData[i+3] > 40) {
+                        pixels.push({
+                            x: (x - dCanvas.width/2) * 0.08, y: (dCanvas.height/2 - y) * 0.08,
+                            r: imgData[i]/255, g: imgData[i+1]/255, b: imgData[i+2]/255
+                        });
+                    }
+                }
+            }
+            const targetPosArr = geometry.getAttribute('targetPos').array;
+            const colorArr = geometry.getAttribute('color').array;
+            const pixLen = pixels.length;
+            for(let i=0; i<PARTICLE_COUNT; i++) {
+                if(pixLen > 0) {
+                    const p = pixels[i % pixLen];
+                    targetPosArr[i*3] = p.x + (Math.random()-0.5) * 0.12;
+                    targetPosArr[i*3+1] = p.y + (Math.random()-0.5) * 0.12;
+                    targetPosArr[i*3+2] = (Math.random()-0.5) * 0.3;
+                    colorArr[i*3] = p.r; colorArr[i*3+1] = p.g; colorArr[i*3+2] = p.b;
+                } else {
+                    const r = 0.6 * Math.sqrt(Math.random()); const t = Math.random() * Math.PI * 2;
+                    targetPosArr[i*3] = Math.cos(t) * r; targetPosArr[i*3+1] = Math.sin(t) * r;
+                    targetPosArr[i*3+2] = (Math.random()-0.5) * 1.5;
+                    colorArr[i*3] = 0.05; colorArr[i*3+1] = 0.1; colorArr[i*3+2] = 0.2;
+                }
+            }
+            geometry.getAttribute('targetPos').needsUpdate = true;
+            geometry.getAttribute('color').needsUpdate = true;
+        };
+
+        const handleDraw = (e) => {
+            const rect = dCanvas.getBoundingClientRect();
+            const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+            const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            const strokeHue = (state.baseHue + (x / dCanvas.width) * 0.3) % 1.0;
+            dCtx.fillStyle = `hsl(${strokeHue * 360}, 100%, 65%)`;
+            dCtx.shadowBlur = state.brushSize * 1.5; dCtx.shadowColor = `hsl(${strokeHue * 360}, 80%, 50%)`;
+            dCtx.beginPath(); dCtx.arc(x, y, state.brushSize, 0, Math.PI*2); dCtx.fill();
+            updateDrawingParticles();
+        };
+
+        dCanvas.onmousedown = (e) => { isDrawing = true; handleDraw(e); };
+        window.addEventListener('mouseup', () => isDrawing = false);
+        dCanvas.onmousemove = (e) => { if(isDrawing) handleDraw(e); };
+        dCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); isDrawing = true; handleDraw(e); }, {passive: false});
+        dCanvas.addEventListener('touchmove', (e) => { e.preventDefault(); if(isDrawing) handleDraw(e); }, {passive: false});
+
+        document.getElementById('clear-canvas').onclick = () => { dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height); updateDrawingParticles(); };
+
+        // --- 摄像头与手势识别初始化 (手机端修复版) ---
+        async function initHands() {
+            const videoElement = document.getElementById('input_video');
+            const canvasElement = document.getElementById('output_canvas');
+            const canvasCtx = canvasElement.getContext('2d');
+
+            try {
+                const hands = new window.Hands({ 
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}` 
+                });
+                
+                hands.setOptions({ 
+                    maxNumHands: 2, 
+                    modelComplexity: 1, 
+                    minDetectionConfidence: 0.7 
+                });
+
+                hands.onResults(res => {
+                    canvasCtx.save();
+                    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+                    canvasCtx.drawImage(res.image, 0, 0, canvasElement.width, canvasElement.height);
+                    
+                    const handLbl = document.getElementById('hand-label');
+                    const gestType = document.getElementById('gesture-type');
+                    
+                    if(res.multiHandLandmarks && res.multiHandLandmarks.length > 0) {
+                        res.multiHandLandmarks.forEach((lm, i) => {
+                            window.drawConnectors(canvasCtx, lm, window.HAND_CONNECTIONS, {color: '#22d3ee', lineWidth: 2});
+                            window.drawLandmarks(canvasCtx, lm, {color: '#FFFFFF', lineWidth: 1, radius: 2});
+                            
+                            const isLeft = res.multiHandedness[i].label === "Left";
+                            handLbl.innerText = isLeft ? "SENSOR: HUE" : "SENSOR: ZOOM";
+                            const d = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+                            
+                            if(isLeft) {
+                                if(d < 0.05) {
+                                    state.okTimer++; gestType.innerText = "MIXING...";
+                                    if(state.okTimer >= GESTURE_TIME) { 
+                                        state.okTimer = 0; state.baseHue = Math.random(); 
+                                        if(state.currentModelIdx < 2) updateBufferColors(); 
+                                    }
+                                } else { state.okTimer = Math.max(0, state.okTimer - 1); }
+                            } else {
+                                const isFist = lm[8].y > lm[6].y && lm[12].y > lm[10].y;
+                                if(isFist) { state.isScaleLocked = true; gestType.innerText = "LOCKED"; }
+                                else { 
+                                    state.isScaleLocked = false; gestType.innerText = "SCALING"; 
+                                    state.targetScale = THREE.MathUtils.mapLinear(d, 0.05, 0.4, 0.6, 4.0); 
+                                }
+                            }
+                        });
+                    } else { 
+                        state.okTimer = Math.max(0, state.okTimer - 1);
+                        gestType.innerText = "STANDBY";
+                    }
+                    canvasCtx.restore();
+                    document.getElementById('ok-progress').style.strokeDashoffset = PROGRESS_MAX * (1 - state.okTimer/GESTURE_TIME);
+                });
+
+                // 针对手机端的前置摄像头启动配置
+                const cameraUtils = new window.Camera(videoElement, {
+                    onFrame: async () => {
+                        await hands.send({image: videoElement});
+                    },
+                    width: 480,
+                    height: 360,
+                    facingMode: 'user' // 强制使用前置摄像头
+                });
+                
+                cameraUtils.start().catch(err => {
+                    console.error("Camera Start Error:", err);
+                    document.getElementById('gesture-type').innerText = "CAMERA ERROR";
+                });
+
+            } catch (err) { 
+                console.error("MediaPipe Init Error:", err);
+                setTimeout(initHands, 2000); 
+            }
+        }
+
+        // 确保页面加载完成后启动
+        if (document.readyState === 'complete') initHands(); 
+        else window.addEventListener('load', initHands);
+
+        // --- 模型切换逻辑 ---
+        window.switchModel = (idx) => {
+            const posAttr = geometry.getAttribute('position');
+            const targetAttr = geometry.getAttribute('targetPos');
+            for(let i=0; i<PARTICLE_COUNT*3; i++) { 
+                posAttr.array[i] = THREE.MathUtils.lerp(posAttr.array[i], targetAttr.array[i], material.uniforms.uMorph.value); 
+            }
+            state.currentModelIdx = idx; state.isMorphing = true; state.morphProgress = 0;
+            if(idx === 4) { 
+                state.morphProgress = 1.0; material.uniforms.uMorph.value = 1.0; 
+                points.rotation.y = 0; updateDrawingParticles(); 
+            } 
+            else { 
+                targetAttr.array.set(state.models[idx]); updateBufferColors(state.modelColors[idx]); 
+            }
+            material.uniforms.uIsFlower.value = (idx === 2) ? 1 : 0;
+            posAttr.needsUpdate = true; targetAttr.needsUpdate = true;
+            document.getElementById('drawing-panel').style.display = idx === 4 ? 'block' : 'none';
+            updateUI();
+        };
+
+        function updateUI() {
+            const list = document.getElementById('model-list'); list.innerHTML = "";
+            state.modelNames.forEach((name, i) => {
+                const btn = document.createElement('div');
+                const active = i === state.currentModelIdx;
+                btn.className = `p-3 rounded-2xl text-[10px] tracking-widest cursor-pointer transition-all border ${active ? 'bg-cyan-500/20 border-cyan-500 text-cyan-400 text-shadow-glow' : 'border-white/5 text-white/40 hover:text-white'}`;
+                btn.innerText = name; btn.onclick = () => switchModel(i); list.appendChild(btn);
+            });
+        }
+
+        window.setFlow = (m) => {
+            state.flowMode = m;
+            document.getElementById('flow-static').className = m === 'static' ? 'active-tool text-[10px] flex-1 py-2 border border-white/10 rounded-xl' : 'text-[10px] flex-1 py-2 border border-white/10 rounded-xl';
+            document.getElementById('flow-vortex').className = m === 'vortex' ? 'active-tool text-[10px] flex-1 py-2 border border-white/10 rounded-xl' : 'text-[10px] flex-1 py-2 border border-white/10 rounded-xl';
+        };
+
+        // --- 渲染循环 ---
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = performance.now() * 0.001;
+            material.uniforms.uTime.value = time;
+            if(state.morphProgress < 1) {
+                state.morphProgress += 0.015;
+                material.uniforms.uMorph.value = THREE.MathUtils.smoothstep(state.morphProgress, 0, 1);
+                if(state.morphProgress >= 1) state.isMorphing = false;
+            }
+            material.uniforms.uFlow.value = state.flowMode === 'vortex' ? 1.0 : 0.0;
+            if(!state.isScaleLocked) state.currentScale = THREE.MathUtils.lerp(state.currentScale, state.targetScale, 0.1);
+            points.scale.setScalar(state.currentScale);
+            if(state.currentModelIdx !== 4) { 
+                points.rotation.y += 0.002; 
+                points.rotation.x = Math.sin(time * 0.2) * 0.1; 
+            } else { 
+                points.rotation.y = Math.sin(time * 0.3) * 0.05; 
+                points.rotation.x = Math.cos(time * 0.4) * 0.05; 
+            }
+            composer.render();
+        }
+
+        updateUI(); animate();
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
